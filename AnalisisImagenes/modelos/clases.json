@@ -1,0 +1,12 @@
+{
+  "label2idx": {
+    "riesgo_leve": 0,
+    "riesgo_moderado": 1,
+    "sin_riesgo": 2
+  },
+  "idx2label": {
+    "0": "riesgo_leve",
+    "1": "riesgo_moderado",
+    "2": "sin_riesgo"
+  }
+}

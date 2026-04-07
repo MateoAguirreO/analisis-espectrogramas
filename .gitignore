@@ -5,6 +5,6 @@ AnalisisImagenes/config.example.py
 AnalisisImagenes/build_nb.py
 AnalisisImagenes/muestras/
 AnalisisImagenes/imagenes_espectrogramas/
-AnalisisImagenes/modelos/
+
 AnalisisImagenes/*.png
 AnalisisImagenes/__pycache__/
