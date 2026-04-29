@@ -1,10 +1,27 @@
 ./local
 /.local
+/.claude
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+
+# ── AnalisisImagenes (notebook original) ─────────────────────────────────────
 AnalisisImagenes/config.py
 AnalisisImagenes/config.example.py
 AnalisisImagenes/build_nb.py
 AnalisisImagenes/muestras/
 AnalisisImagenes/imagenes_espectrogramas/
-
 AnalisisImagenes/*.png
 AnalisisImagenes/__pycache__/
+
+# ── src (nuevo pipeline) ──────────────────────────────────────────────────────
+src/config.example.py  # plantilla, no necesaria si config.py ya está
+src/__pycache__/
+
+# ── datos generados (volumen grande) ─────────────────────────────────────────
+imagenes_espectrogramas/
+modelos/
+/.MUESTRAS_SAMANÁ
+
+# resultados/ SÍ va al repo (CSVs pequeños con métricas)
