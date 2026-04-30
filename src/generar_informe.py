@@ -246,11 +246,7 @@ def main():
     y_proba_oof = np.array([[float(r[f"proba_{i}"]) for i in range(n_prob_cols)] for r in rows_oof])
     y_pred_oof  = y_proba_oof.argmax(axis=1)
 
-    ruta_img_dur = cfg.RUTA_IMAGENES / f"{window}s"
-    if ruta_img_dur.exists():
-        class_names = sorted(d.name for d in ruta_img_dur.iterdir() if d.is_dir())
-    else:
-        class_names = [f"clase_{i}" for i in range(n_prob_cols)]
+    class_names = [str(i) for i in range(n_prob_cols)]
 
     cards_html = ""
     for col, label in zip(METRICAS_COLS, METRICAS_LABEL):

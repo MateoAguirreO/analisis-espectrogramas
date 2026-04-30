@@ -1,6 +1,5 @@
 import csv
 import numpy as np
-import openpyxl
 from collections import defaultdict
 from pathlib import Path
 from sklearn.metrics import (
@@ -9,57 +8,23 @@ from sklearn.metrics import (
 )
 
 
-IDX_DX = {"DEPRESION": 54, "ANSIEDAD": 55}
-
-
-def normalizar_etiqueta(texto, modo):
-    t = str(texto).strip().lower().replace("riego leve", "riesgo leve")
-    if modo == "binario":
-        return "sin_riesgo" if "sin riesgo" in t else "con_riesgo"
-    if "sin riesgo" in t:         return "sin_riesgo"
-    if "moderadamente alto" in t: return "riesgo_moderadamente_alto"
-    if "moderado" in t:           return "riesgo_moderado"
-    if "alto riesgo" in t:        return "alto_riesgo"
-    if "leve" in t:               return "riesgo_leve"
-    return "sin_clasificar"
-
-
-def leer_participantes(ruta_excel, ruta_muestras, dx_columna, modo):
-    wb   = openpyxl.load_workbook(str(ruta_excel), read_only=True, data_only=True)
-    ws   = wb[wb.sheetnames[0]]
-    rows = list(ws.iter_rows(values_only=True))
-    wb.close()
-
-    idx_dx = IDX_DX[dx_columna]
+def leer_participantes_carpetas(ruta_wav, suffix="_recortado_denoised"):
     participantes = []
-    for row in rows[1:]:
-        if not row or not row[0] or str(row[0]).strip() == "":
+    for label_idx in [0, 1]:
+        carpeta = ruta_wav / str(label_idx)
+        if not carpeta.exists():
             continue
-        if len(row) <= idx_dx or row[idx_dx] is None:
-            continue
-        participantes.append({
-            "codigo": str(row[0]).strip().zfill(3),
-            "dx_raw": str(row[idx_dx]).strip(),
-            "clase":  normalizar_etiqueta(row[idx_dx], modo),
-        })
-
-    for p in participantes:
-        carpetas = list(ruta_muestras.glob(p["codigo"] + "_*"))
-        if not carpetas:
-            continue
-        wavs = [f for f in carpetas[0].glob("*.wav") if not f.name.startswith("._")]
-        if wavs:
-            p["audio"] = wavs[0]
-        else:
-            mp4s = [f for f in carpetas[0].glob("*.mp4") if not f.name.startswith("._")]
-            if mp4s:
-                p["audio"] = mp4s[0]
-
-    return [p for p in participantes if "audio" in p]
+        for wav in sorted(carpeta.glob(f"*{suffix}.wav")):
+            codigo = wav.stem.replace(suffix, "").strip("_")
+            participantes.append({
+                "codigo":    codigo,
+                "audio":     wav,
+                "label_idx": label_idx,
+            })
+    return participantes
 
 
 def construir_registros_imagenes(ruta_imagenes_dur, label2idx):
-    """Agrupa imágenes por participante. Retorna lista de {codigo, label_idx, rutas}."""
     grupos = defaultdict(list)
     for clase, idx in label2idx.items():
         carpeta = ruta_imagenes_dur / clase

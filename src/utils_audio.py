@@ -1,3 +1,4 @@
+import io
 import warnings
 import numpy as np
 import matplotlib
@@ -23,18 +24,18 @@ def segmentar(signal, sr, duracion, solapamiento=0.5):
     return ventanas
 
 
-def ventana_a_imagen(
-    ventana, sr,
-    n_mels=128, n_fft=1024, hop_length=512,
-    f_min=50, f_max=8000,
-    img_size=(224, 224), colormap="magma",
-):
-    mel  = librosa.feature.melspectrogram(
-        y=ventana, sr=sr,
-        n_mels=n_mels, n_fft=n_fft, hop_length=hop_length,
-        fmin=f_min, fmax=f_max,
-    )
-    db   = librosa.power_to_db(mel, ref=np.max)
-    norm = (db - db.min()) / (db.max() - db.min() + 1e-8)
-    rgb  = (plt.get_cmap(colormap)(norm)[:, :, :3] * 255).astype(np.uint8)
-    return Image.fromarray(rgb).resize(img_size, Image.LANCZOS)
+def ventana_a_waveform_imagen(ventana, img_size=(224, 224)):
+    w, h = img_size
+    fig, ax = plt.subplots(figsize=(w / 100, h / 100), dpi=100)
+    norm = ventana / (np.abs(ventana).max() + 1e-8)
+    ax.plot(norm, color="black", linewidth=0.6)
+    ax.set_xlim(0, len(norm) - 1)
+    ax.set_ylim(-1.05, 1.05)
+    ax.axis("off")
+    fig.subplots_adjust(left=0, right=1, top=1, bottom=0)
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", dpi=100, bbox_inches="tight", pad_inches=0,
+                facecolor="white")
+    plt.close(fig)
+    buf.seek(0)
+    return Image.open(buf).convert("RGB").resize(img_size, Image.LANCZOS)

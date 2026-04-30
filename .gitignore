@@ -5,6 +5,7 @@ __pycache__/
 *.pyc
 *.pyo
 .DS_Store
+.venv/
 
 # ── AnalisisImagenes (notebook original) ─────────────────────────────────────
 AnalisisImagenes/config.py

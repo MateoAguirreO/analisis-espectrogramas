@@ -1,12 +1,16 @@
 #!/usr/bin/env python
 """
-Fine-tuning de Wav2Vec2 para clasificación multiclase de riesgo.
+Fine-tuning de Wav2Vec2 para clasificación binaria de riesgo.
 Opera sobre audio crudo (1D).
 
+Modelos:
+    base  → facebook/wav2vec2-base
+    xlsr  → facebook/wav2vec2-large-xlsr-53  (multilingüe, incluye español)
+
 Uso:
-    python src/train_wav2vec2.py --window 2
-    python src/train_wav2vec2.py --window 10 --batch 16
-    python src/train_wav2vec2.py --window 3 --verbose
+    python src/train_wav2vec2.py --dx ansiedad  --window 2 --modelo base
+    python src/train_wav2vec2.py --dx depresion --window 4 --modelo xlsr --batch 8
+    python src/train_wav2vec2.py --dx ansiedad  --window 2 --modelo base --verbose
 """
 
 import argparse
@@ -20,29 +24,26 @@ from sklearn.model_selection import RepeatedStratifiedKFold, train_test_split as
 from sklearn.utils.class_weight import compute_class_weight
 
 sys.path.insert(0, str(Path(__file__).parent))
-try:
-    import config as cfg
-except ImportError:
-    raise SystemExit("Crea src/config.py con tus rutas.")
-
+import config as cfg
 from utils_audio import cargar_audio, segmentar
 from utils_cv import (
-    leer_participantes,
+    leer_participantes_carpetas,
     calcular_metricas,
     guardar_resultado,
     folds_completados,
     leer_resultados_csv,
 )
 
-MODEL_NAME    = "facebook/wav2vec2-base"
+MODELOS = {
+    "base": "facebook/wav2vec2-base",
+    "xlsr": "facebook/wav2vec2-large-xlsr-53",
+}
 METRICAS_COLS = ["accuracy", "precision_macro", "recall_macro", "f1_macro", "auc_macro"]
 
 
-def cargar_registros(participantes, duracion, label2idx):
+def cargar_registros(participantes, duracion):
     registros = []
     for p in participantes:
-        if p["clase"] not in label2idx:
-            continue
         try:
             signal, sr = cargar_audio(p["audio"], sr=cfg.SR)
             ventanas   = segmentar(signal, sr, duracion, cfg.SOLAPAMIENTO)
@@ -51,7 +52,7 @@ def cargar_registros(participantes, duracion, label2idx):
                 continue
             registros.append({
                 "codigo":    p["codigo"],
-                "label_idx": label2idx[p["clase"]],
+                "label_idx": p["label_idx"],
                 "ventanas":  [v.astype(np.float32) for v in ventanas],
             })
         except Exception as e:
@@ -100,7 +101,7 @@ def guardar_oof(ruta_oof, repeat, fold, y_true, y_proba):
             w.writerow(row)
 
 
-def entrenar_fold(regs_train, regs_test, n_clases, duracion, args):
+def entrenar_fold(regs_train, regs_test, n_clases, model_name, duracion, args):
     import torch
     from torch.utils.data import DataLoader
     from torch.optim import AdamW
@@ -136,25 +137,22 @@ def entrenar_fold(regs_train, regs_test, n_clases, duracion, args):
     vent_val,  lab_val  = aplanar(regs_val) if regs_val else ([], [])
     vent_test, _        = aplanar(regs_test)
 
-    fx = Wav2Vec2FeatureExtractor.from_pretrained(MODEL_NAME)
+    fx = Wav2Vec2FeatureExtractor.from_pretrained(model_name)
 
     ds_train = AudioDataset(vent_tr,   lab_tr,  fx, max_length)
     ds_val   = AudioDataset(vent_val,  lab_val, fx, max_length) if vent_val else None
     ds_test  = AudioDataset(vent_test, [0] * len(vent_test), fx, max_length)
 
     nw = 2
-    dl_train = DataLoader(ds_train, batch_size=args.batch, shuffle=True,
-                          num_workers=nw, pin_memory=True)
-    dl_val   = DataLoader(ds_val,   batch_size=args.batch, shuffle=False,
-                          num_workers=nw, pin_memory=True) if ds_val else None
-    dl_test  = DataLoader(ds_test,  batch_size=args.batch, shuffle=False,
-                          num_workers=nw, pin_memory=True)
+    dl_train = DataLoader(ds_train, batch_size=args.batch, shuffle=True,  num_workers=nw, pin_memory=True)
+    dl_val   = DataLoader(ds_val,   batch_size=args.batch, shuffle=False, num_workers=nw, pin_memory=True) if ds_val else None
+    dl_test  = DataLoader(ds_test,  batch_size=args.batch, shuffle=False, num_workers=nw, pin_memory=True)
 
     pesos        = compute_class_weight("balanced", classes=np.unique(lab_tr), y=np.array(lab_tr))
     class_weight = torch.tensor(pesos, dtype=torch.float32).to(device)
 
     model = Wav2Vec2ForSequenceClassification.from_pretrained(
-        MODEL_NAME,
+        model_name,
         num_labels=n_clases,
         problem_type="single_label_classification",
         ignore_mismatched_sizes=True,
@@ -170,17 +168,14 @@ def entrenar_fold(regs_train, regs_test, n_clases, duracion, args):
         num_training_steps=total_steps,
     )
 
-    best_val_loss = float("inf")
-    best_state    = None
-    patience_cnt  = 0
+    best_val_loss, best_state, patience_cnt = float("inf"), None, 0
 
     for epoch in range(args.epochs):
         model.train()
         for bd in dl_train:
             iv  = bd["input_values"].to(device, non_blocking=True)
             lbl = bd["labels"].to(device, non_blocking=True)
-            logits = model(input_values=iv).logits
-            loss   = cross_entropy(logits, lbl, weight=class_weight)
+            loss = cross_entropy(model(input_values=iv).logits, lbl, weight=class_weight)
             optimizer.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
@@ -194,9 +189,7 @@ def entrenar_fold(regs_train, regs_test, n_clases, duracion, args):
                 for bd in dl_val:
                     iv  = bd["input_values"].to(device, non_blocking=True)
                     lbl = bd["labels"].to(device, non_blocking=True)
-                    val_loss += cross_entropy(
-                        model(input_values=iv).logits, lbl, weight=class_weight
-                    ).item()
+                    val_loss += cross_entropy(model(input_values=iv).logits, lbl, weight=class_weight).item()
             val_loss /= len(dl_val)
             if args.verbose:
                 print(f"    epoch {epoch+1}/{args.epochs}  val_loss={val_loss:.4f}")
@@ -218,9 +211,8 @@ def entrenar_fold(regs_train, regs_test, n_clases, duracion, args):
     all_proba = []
     with torch.no_grad():
         for bd in dl_test:
-            iv     = bd["input_values"].to(device, non_blocking=True)
-            logits = model(input_values=iv).logits
-            all_proba.append(torch.softmax(logits, dim=-1).cpu().numpy())
+            iv = bd["input_values"].to(device, non_blocking=True)
+            all_proba.append(torch.softmax(model(input_values=iv).logits, dim=-1).cpu().numpy())
     all_proba = np.concatenate(all_proba, axis=0)
 
     y_true_part, y_proba_part = [], []
@@ -234,8 +226,7 @@ def entrenar_fold(regs_train, regs_test, n_clases, duracion, args):
     y_true_part  = np.array(y_true_part)
     y_proba_part = np.array(y_proba_part)
     y_pred_part  = y_proba_part.argmax(axis=1)
-
-    metricas = calcular_metricas(y_true_part, y_pred_part, y_proba_part, n_clases)
+    metricas     = calcular_metricas(y_true_part, y_pred_part, y_proba_part, n_clases)
 
     del model
     torch.cuda.empty_cache()
@@ -244,33 +235,35 @@ def entrenar_fold(regs_train, regs_test, n_clases, duracion, args):
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--dx",      required=True, choices=list(cfg.DX_CARPETAS))
     parser.add_argument("--window",  type=int, required=True, choices=cfg.DURACIONES_VENTANA)
-    parser.add_argument("--batch",   type=int, default=8)
+    parser.add_argument("--modelo",  required=True, choices=list(MODELOS))
+    parser.add_argument("--batch",   type=int, default=16)
     parser.add_argument("--epochs",  type=int, default=20)
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args()
 
-    participantes    = leer_participantes(cfg.RUTA_EXCEL, cfg.RUTA_MUESTRAS, cfg.DX_COLUMNA, cfg.MODO)
-    clases_presentes = sorted(set(p["clase"] for p in participantes))
-    label2idx = {clase: i for i, clase in enumerate(clases_presentes)}
-    idx2label = {v: k for k, v in label2idx.items()}
-    n_clases  = len(label2idx)
+    model_name    = MODELOS[args.modelo]
+    ruta_wav      = cfg.DX_CARPETAS[args.dx]
+    participantes = leer_participantes_carpetas(ruta_wav)
+    n_clases      = 2
 
-    print(f"Modelo  : Wav2Vec2-base (1D audio crudo)")
+    print(f"DX      : {args.dx}")
+    print(f"Modelo  : {args.modelo} ({model_name})")
     print(f"Ventana : {args.window}s  |  Batch: {args.batch}  |  Épocas máx: {args.epochs}")
-    print(f"Clases  : {label2idx}")
 
     print("Cargando y segmentando audio...")
-    registros = cargar_registros(participantes, args.window, label2idx)
+    registros = cargar_registros(participantes, args.window)
     print(f"Participantes: {len(registros)}")
     dist = Counter(r["label_idx"] for r in registros)
     for idx, n in sorted(dist.items()):
-        print(f"  {idx2label[idx]:<35} {n} participantes | "
-              f"{sum(len(registros[i]['ventanas']) for i in range(len(registros)) if registros[i]['label_idx']==idx)} ventanas")
+        n_vent = sum(len(r["ventanas"]) for r in registros if r["label_idx"] == idx)
+        print(f"  clase {idx}: {n} participantes | {n_vent} ventanas")
 
-    carpeta  = cfg.RUTA_RESULTADOS / f"wav2vec2_{args.window}s"
+    tag      = f"wav2vec2_{args.modelo}"
+    carpeta  = cfg.RUTA_RESULTADOS / args.dx / f"{tag}_{args.window}s"
     carpeta.mkdir(parents=True, exist_ok=True)
-    ruta_csv = carpeta / f"wav2vec2_{args.window}s.csv"
+    ruta_csv = carpeta / f"{tag}_{args.window}s.csv"
     ruta_oof = carpeta / "oof_predictions.csv"
 
     ya_hechos = folds_completados(ruta_csv)
@@ -279,9 +272,7 @@ def main():
 
     codigos = [r["codigo"] for r in registros]
     labels  = [r["label_idx"] for r in registros]
-    rkf     = RepeatedStratifiedKFold(
-        n_splits=cfg.N_SPLITS, n_repeats=cfg.N_REPEATS, random_state=cfg.RANDOM_STATE
-    )
+    rkf     = RepeatedStratifiedKFold(n_splits=cfg.N_SPLITS, n_repeats=cfg.N_REPEATS, random_state=cfg.RANDOM_STATE)
 
     for global_fold, (train_idx, test_idx) in enumerate(rkf.split(codigos, labels)):
         repeat = global_fold // cfg.N_SPLITS
@@ -296,27 +287,17 @@ def main():
         n_v_train  = sum(len(r["ventanas"]) for r in regs_train)
         n_v_test   = sum(len(r["ventanas"]) for r in regs_test)
 
-        print(
-            f"[R{repeat+1} F{fold+1}] "
-            f"train={len(regs_train)} part. ({n_v_train} ventanas) | "
-            f"test={len(regs_test)} part. ({n_v_test} ventanas)",
-            flush=True,
-        )
+        print(f"[R{repeat+1} F{fold+1}] train={len(regs_train)} part. ({n_v_train} ventanas) | "
+              f"test={len(regs_test)} part. ({n_v_test} ventanas)", flush=True)
 
         metricas, y_true_oof, y_proba_oof = entrenar_fold(
-            regs_train, regs_test, n_clases, args.window, args
+            regs_train, regs_test, n_clases, model_name, args.window, args
         )
-
-        print(
-            f"         acc={metricas['accuracy']:.4f}  "
-            f"prec={metricas['precision_macro']:.4f}  "
-            f"rec={metricas['recall_macro']:.4f}  "
-            f"F1={metricas['f1_macro']:.4f}  "
-            f"AUC={metricas['auc_macro']:.4f}"
-        )
+        print(f"         acc={metricas['accuracy']:.4f}  prec={metricas['precision_macro']:.4f}  "
+              f"rec={metricas['recall_macro']:.4f}  F1={metricas['f1_macro']:.4f}  AUC={metricas['auc_macro']:.4f}")
 
         guardar_resultado(ruta_csv, {
-            "model": "wav2vec2", "window_sec": args.window,
+            "model": tag, "dx": args.dx, "window_sec": args.window,
             "repeat": repeat, "fold": fold,
             **{k: round(metricas[k], 6) for k in METRICAS_COLS},
         })
@@ -324,17 +305,17 @@ def main():
 
     rows = leer_resultados_csv(ruta_csv)
     print(f"\n{'='*60}")
-    print(f"Resultados — Wav2Vec2 — ventana {args.window}s")
+    print(f"Resultados — {tag} — {args.dx} — ventana {args.window}s")
     print(f"Folds: {len(rows)} / {cfg.N_SPLITS * cfg.N_REPEATS}")
     for col in METRICAS_COLS:
         vals = [float(r[col]) for r in rows if r.get(col, "nan") != "nan"]
-        print(f"  {col:<18} {np.mean(vals):.4f} ± {np.std(vals):.4f}")
+        if vals:
+            print(f"  {col:<18} {np.mean(vals):.4f} ± {np.std(vals):.4f}")
 
-    ruta_html = carpeta / f"wav2vec2_{args.window}s.html"
+    ruta_html = carpeta / f"{tag}_{args.window}s.html"
     subprocess.run(
         [sys.executable, str(Path(__file__).parent / "generar_informe.py"),
-         "--csv", str(ruta_csv), "--oof", str(ruta_oof),
-         "--salida", str(ruta_html)],
+         "--csv", str(ruta_csv), "--oof", str(ruta_oof), "--salida", str(ruta_html)],
         check=False,
     )
     print(f"HTML: {ruta_html}")
