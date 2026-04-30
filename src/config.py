@@ -9,7 +9,7 @@ DX_CARPETAS = {
     "depresion": RUTA_CLASIFICACION / "Depresión" / "wav",
 }
 
-RUTA_WAVEFORM   = Path.home() / "imagenes_waveform"
+RUTA_WAVEFORM   = _ROOT / "imagenes_waveform"
 RUTA_RESULTADOS = _ROOT / "resultados"
 RUTA_MODELOS    = _ROOT / "modelos"
 

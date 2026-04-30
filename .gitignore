@@ -22,6 +22,7 @@ src/__pycache__/
 
 # ── datos generados (volumen grande) ─────────────────────────────────────────
 imagenes_espectrogramas/
+imagenes_waveform/
 modelos/
 /.MUESTRAS_SAMANÁ
 
