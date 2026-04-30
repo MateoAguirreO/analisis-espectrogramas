@@ -166,7 +166,7 @@ def entrenar_fold(registros_train, registros_test, n_clases, nombre_modelo, args
     rutas_val,  lab_val  = aplanar(regs_val) if regs_val else ([], [])
     rutas_test, lab_test = aplanar(registros_test)
 
-    nw = 2
+    nw = 4
     dl_tr   = DataLoader(ImageDataset(rutas_tr,   lab_tr,   tf_train), batch_size=cfg.BATCH_SIZE, shuffle=True,  num_workers=nw, pin_memory=True)
     dl_val  = DataLoader(ImageDataset(rutas_val,  lab_val,  tf_val),   batch_size=cfg.BATCH_SIZE, shuffle=False, num_workers=nw, pin_memory=True) if rutas_val else None
     dl_test = DataLoader(ImageDataset(rutas_test, lab_test, tf_val),   batch_size=cfg.BATCH_SIZE, shuffle=False, num_workers=nw, pin_memory=True)
