@@ -35,3 +35,5 @@ echo "" | tee -a $LOG
 echo "====== ENTRENAMIENTO COMPLETO — $(date) ======" | tee -a $LOG
 
 python3 src/tabla_resumen.py 2>&1 | tee -a $LOG
+
+curl -s -d "Entrenamiento completo — $(date)" ntfy.sh/entrenamiento-mateo
