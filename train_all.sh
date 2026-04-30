@@ -9,7 +9,14 @@
 
 PROJ=$(cd "$(dirname "$0")" && pwd)
 LOG=/tmp/train_all.log
+NTFY=ntfy.sh/entrenamiento-mateo
 cd "$PROJ"
+
+notify() {
+  curl -s -H "Title: $1" -d "$2" $NTFY > /dev/null
+}
+
+trap 'notify "ERROR — entrenamiento" "El script falló en: $BASH_COMMAND (línea $LINENO) — $(date)"; exit 1' ERR
 
 run() {
   echo "" | tee -a $LOG
@@ -36,4 +43,4 @@ echo "====== ENTRENAMIENTO COMPLETO — $(date) ======" | tee -a $LOG
 
 python3 src/tabla_resumen.py 2>&1 | tee -a $LOG
 
-curl -s -d "Entrenamiento completo — $(date)" ntfy.sh/entrenamiento-mateo
+notify "Entrenamiento completo" "Pipeline finalizado — $(date). Revisa tabla_resumen.html"

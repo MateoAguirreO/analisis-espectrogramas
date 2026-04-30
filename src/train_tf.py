@@ -98,7 +98,9 @@ def guardar_oof(ruta_oof, repeat, fold, y_true, y_proba):
 
 
 def entrenar_fold(registros_train, registros_test, n_clases, nombre_modelo, args):
+    import time
     import tensorflow as tf
+    _t0 = time.time()
 
     labels_split = [r["label_idx"] for r in registros_train]
     try:
@@ -166,6 +168,7 @@ def entrenar_fold(registros_train, registros_test, n_clases, nombre_modelo, args
     y_pred_part  = y_proba_part.argmax(axis=1)
     metricas     = calcular_metricas(y_true_part, y_pred_part, y_proba_part, n_clases)
 
+    metricas["duration_sec"] = round(time.time() - _t0, 1)
     tf.keras.backend.clear_session()
     return metricas, y_true_part, y_proba_part
 
@@ -238,6 +241,7 @@ def main():
             "model": args.model, "dx": args.dx, "window_sec": args.window,
             "repeat": repeat, "fold": fold,
             **{k: round(metricas[k], 6) for k in METRICAS_COLS},
+            "duration_sec": metricas["duration_sec"],
         })
         guardar_oof(ruta_oof, repeat, fold, y_true_oof, y_proba_oof)
 

@@ -104,12 +104,16 @@ def recopilar(dx_filter=None):
                 vals = vals_metrica(rows, col)
                 metricas[col] = (np.mean(vals), np.std(vals), len(vals)) if vals else (float("nan"), float("nan"), 0)
 
+            dur_vals = [float(r["duration_sec"]) for r in rows if r.get("duration_sec", "")]
+            dur_total_min = round(sum(dur_vals) / 60, 1) if dur_vals else float("nan")
+
             filas.append({
                 "dx":      dx,
                 "model":   model,
                 "window":  int(window) if window.isdigit() else window,
-                "folds":   metricas["f1_macro"][2],
-                "total":   cfg.N_SPLITS * cfg.N_REPEATS,
+                "folds":       metricas["f1_macro"][2],
+                "total":       cfg.N_SPLITS * cfg.N_REPEATS,
+                "dur_total_min": dur_total_min,
                 **{f"{col}_mean": metricas[col][0] for col in METRICAS},
                 **{f"{col}_std":  metricas[col][1] for col in METRICAS},
             })
@@ -134,7 +138,7 @@ def tabla_dx(filas, dx):
 
     mejor_f1 = max(f["f1_macro_mean"] for f in filas_dx if not np.isnan(f["f1_macro_mean"]))
 
-    encabezados = ["Modelo", "Ventana", "Folds", "F1 Macro", "Accuracy", "Precision", "Recall", "AUC"]
+    encabezados = ["Modelo", "Ventana", "Folds", "Tiempo total", "F1 Macro", "Accuracy", "Precision", "Recall", "AUC"]
     ths = "".join(f'<th{"" if i else " class=left"}>{h}</th>' for i, h in enumerate(encabezados))
 
     filas_html = ""
@@ -149,12 +153,14 @@ def tabla_dx(filas, dx):
             return f'<td style="background:{semaforo(mean)}">{mean:.3f} ± {std:.3f}</td>'
 
         folds_str = f'{f["folds"]}/{f["total"]}'
+        dur = f'{f["dur_total_min"]} min' if not np.isnan(f["dur_total_min"]) else "—"
         cls_mejor = ' class="best"' if es_mejor else ""
         filas_html += (
             f'<tr>'
             f'<td class="left"{cls_mejor}>{f["model"]}</td>'
             f'<td>{f["window"]}s</td>'
             f'<td>{folds_str}</td>'
+            f'<td>{dur}</td>'
             f'{celda(f1_mean, f1_std)}'
             f'{celda(f["accuracy_mean"], f["accuracy_std"])}'
             f'{celda(f["precision_macro_mean"], f["precision_macro_std"])}'

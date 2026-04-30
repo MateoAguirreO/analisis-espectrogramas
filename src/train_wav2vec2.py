@@ -102,7 +102,9 @@ def guardar_oof(ruta_oof, repeat, fold, y_true, y_proba):
 
 
 def entrenar_fold(regs_train, regs_test, n_clases, model_name, duracion, args):
+    import time
     import torch
+    _t0 = time.time()
     from torch.utils.data import DataLoader
     from torch.optim import AdamW
     from torch.nn.functional import cross_entropy
@@ -228,6 +230,7 @@ def entrenar_fold(regs_train, regs_test, n_clases, model_name, duracion, args):
     y_pred_part  = y_proba_part.argmax(axis=1)
     metricas     = calcular_metricas(y_true_part, y_pred_part, y_proba_part, n_clases)
 
+    metricas["duration_sec"] = round(time.time() - _t0, 1)
     del model
     torch.cuda.empty_cache()
     return metricas, y_true_part, y_proba_part
@@ -300,6 +303,7 @@ def main():
             "model": tag, "dx": args.dx, "window_sec": args.window,
             "repeat": repeat, "fold": fold,
             **{k: round(metricas[k], 6) for k in METRICAS_COLS},
+            "duration_sec": metricas["duration_sec"],
         })
         guardar_oof(ruta_oof, repeat, fold, y_true_oof, y_proba_oof)
 
