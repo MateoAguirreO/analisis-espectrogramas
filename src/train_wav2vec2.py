@@ -153,15 +153,20 @@ def entrenar_fold(regs_train, regs_test, n_clases, model_name, duracion, args):
     pesos        = compute_class_weight("balanced", classes=np.unique(lab_tr), y=np.array(lab_tr))
     class_weight = torch.tensor(pesos, dtype=torch.float32).to(device)
 
+    use_bf16 = device.type == "cuda" and torch.cuda.is_bf16_supported()
+    amp_dtype = torch.bfloat16 if use_bf16 else torch.float16
+
     model = Wav2Vec2ForSequenceClassification.from_pretrained(
         model_name,
         num_labels=n_clases,
         problem_type="single_label_classification",
         ignore_mismatched_sizes=True,
+        torch_dtype=amp_dtype if device.type == "cuda" else torch.float32,
     )
     model.freeze_feature_encoder()
     model = model.to(device)
 
+    scaler      = torch.cuda.amp.GradScaler(enabled=device.type == "cuda" and not use_bf16)
     optimizer   = AdamW(model.parameters(), lr=2e-5, weight_decay=0.01)
     total_steps = len(dl_train) * args.epochs
     scheduler   = get_linear_schedule_with_warmup(
@@ -177,11 +182,14 @@ def entrenar_fold(regs_train, regs_test, n_clases, model_name, duracion, args):
         for bd in dl_train:
             iv  = bd["input_values"].to(device, non_blocking=True)
             lbl = bd["labels"].to(device, non_blocking=True)
-            loss = cross_entropy(model(input_values=iv).logits, lbl, weight=class_weight)
+            with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=device.type == "cuda"):
+                loss = cross_entropy(model(input_values=iv).logits, lbl, weight=class_weight)
             optimizer.zero_grad()
-            loss.backward()
+            scaler.scale(loss).backward()
+            scaler.unscale_(optimizer)
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            optimizer.step()
+            scaler.step(optimizer)
+            scaler.update()
             scheduler.step()
 
         if dl_val:
@@ -191,7 +199,8 @@ def entrenar_fold(regs_train, regs_test, n_clases, model_name, duracion, args):
                 for bd in dl_val:
                     iv  = bd["input_values"].to(device, non_blocking=True)
                     lbl = bd["labels"].to(device, non_blocking=True)
-                    val_loss += cross_entropy(model(input_values=iv).logits, lbl, weight=class_weight).item()
+                    with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=device.type == "cuda"):
+                        val_loss += cross_entropy(model(input_values=iv).logits, lbl, weight=class_weight).item()
             val_loss /= len(dl_val)
             if args.verbose:
                 print(f"    epoch {epoch+1}/{args.epochs}  val_loss={val_loss:.4f}")
@@ -214,7 +223,8 @@ def entrenar_fold(regs_train, regs_test, n_clases, model_name, duracion, args):
     with torch.no_grad():
         for bd in dl_test:
             iv = bd["input_values"].to(device, non_blocking=True)
-            all_proba.append(torch.softmax(model(input_values=iv).logits, dim=-1).cpu().numpy())
+            with torch.autocast(device_type=device.type, dtype=amp_dtype, enabled=device.type == "cuda"):
+                all_proba.append(torch.softmax(model(input_values=iv).logits, dim=-1).cpu().numpy())
     all_proba = np.concatenate(all_proba, axis=0)
 
     y_true_part, y_proba_part = [], []

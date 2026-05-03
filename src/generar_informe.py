@@ -64,7 +64,7 @@ def grafica_boxplots(rows):
             continue
         valores = [por_repeat[k] for k in sorted(por_repeat)]
         xlabels = [f"R{k+1}" for k in sorted(por_repeat)]
-        bp = ax.boxplot(valores, labels=xlabels, patch_artist=True,
+        bp = ax.boxplot(valores, tick_labels=xlabels, patch_artist=True,
                         medianprops={"color": "black", "linewidth": 2})
         for patch in bp["boxes"]:
             patch.set_facecolor(color)
@@ -104,19 +104,22 @@ def grafica_roc(y_true, y_proba, class_names):
         ax.plot(fpr, tpr, color=color, linewidth=2,
                 label=f"{name} (AUC={sk_auc(fpr, tpr):.3f})")
 
-    all_fpr = np.unique(np.concatenate([
-        roc_curve(y_bin[:, i], y_proba[:, i])[0]
-        for i in range(n_clases) if y_bin.shape[1] > 1
-    ]))
-    mean_tpr = np.zeros_like(all_fpr)
-    for i in range(n_clases):
-        if y_bin.shape[1] == 1:
-            continue
-        fpr_i, tpr_i, _ = roc_curve(y_bin[:, i], y_proba[:, i])
-        mean_tpr += np.interp(all_fpr, fpr_i, tpr_i)
-    mean_tpr /= n_clases
-    ax.plot(all_fpr, mean_tpr, color="black", linewidth=2.5, linestyle="--",
-            label=f"Macro promedio (AUC={sk_auc(all_fpr, mean_tpr):.3f})")
+    try:
+        all_fpr = np.unique(np.concatenate([
+            roc_curve(y_bin[:, i], y_proba[:, i])[0]
+            for i in range(n_clases) if y_bin.shape[1] > 1
+        ]))
+        mean_tpr = np.zeros_like(all_fpr)
+        for i in range(n_clases):
+            if y_bin.shape[1] == 1:
+                continue
+            fpr_i, tpr_i, _ = roc_curve(y_bin[:, i], y_proba[:, i])
+            mean_tpr += np.interp(all_fpr, fpr_i, tpr_i)
+        mean_tpr /= n_clases
+        ax.plot(all_fpr, mean_tpr, color="black", linewidth=2.5, linestyle="--",
+                label=f"Macro promedio (AUC={sk_auc(all_fpr, mean_tpr):.3f})")
+    except (ValueError, ZeroDivisionError):
+        pass
 
     ax.plot([0, 1], [0, 1], "k:", linewidth=1)
     ax.set_xlabel("Tasa de Falsos Positivos", fontsize=10)
