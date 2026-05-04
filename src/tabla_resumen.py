@@ -44,6 +44,14 @@ tr:last-child td{border-bottom:none}
 tr:hover td{background:#f0f4ff}
 .best{font-weight:700;color:#1a237e}
 .footer{text-align:center;color:#aaa;font-size:.75rem;margin-top:24px}
+@page{size:A4 landscape;margin:1.5cm}
+@media print{
+  body{background:white;padding:0}
+  table{box-shadow:none;font-size:.72rem}
+  th{padding:6px 8px;font-size:.72rem}
+  td{padding:5px 8px;font-size:.72rem}
+  tr:hover td{background:none}
+}
 """
 
 
